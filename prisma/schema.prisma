@@ -1,0 +1,164 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Category {
+  ECONOMY
+  SHOPPING
+}
+
+enum SourceType {
+  NEWS
+  IPO
+  STOCK
+  FX
+  PRODUCT
+  TREND
+  RSS
+  API
+  MANUAL
+}
+
+enum Platform {
+  NAVER
+  TISTORY
+}
+
+enum RecommendationType {
+  VIEW_COUNT
+  MARKET_CORE
+  EVERGREEN
+  IPO
+  SHOPPING
+}
+
+enum DraftStatus {
+  DRAFT
+  SENT
+  ARCHIVED
+}
+
+enum RunStatus {
+  SUCCESS
+  FAILURE
+  RUNNING
+}
+
+model SourceItem {
+  id              String     @id @default(cuid())
+  category        Category
+  sourceType      SourceType
+  title           String
+  url             String     @unique
+  publisher       String?
+  publishedAt     DateTime?
+  collectedAt     DateTime   @default(now())
+  summary         String?    @db.Text
+  keywords        String[]
+  relatedTickers  String[]
+  relatedProducts String[]
+  rawMeta         Json?
+  importanceScore Float      @default(0)
+  blogFitScore    Float      @default(0)
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  clusters IssueClusterItem[]
+
+  @@index([category])
+  @@index([collectedAt])
+  @@index([sourceType])
+}
+
+model IssueCluster {
+  id          String   @id @default(cuid())
+  date        String
+  title       String
+  description String?  @db.Text
+  category    Category
+  createdAt   DateTime @default(now())
+
+  items      IssueClusterItem[]
+  candidates Candidate[]
+}
+
+model IssueClusterItem {
+  id        String       @id @default(cuid())
+  cluster   IssueCluster @relation(fields: [clusterId], references: [id], onDelete: Cascade)
+  clusterId String
+  source    SourceItem   @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  sourceId  String
+
+  @@unique([clusterId, sourceId])
+}
+
+model Candidate {
+  id                 String              @id @default(cuid())
+  date               String
+  platform           Platform
+  label              String
+  category           Category
+  purpose            String
+  title              String
+  angle              String?             @db.Text
+  summaryLines       String[]
+  clickReason        String?
+  keywords           String[]
+  recommended        Boolean             @default(false)
+  recommendationType RecommendationType?
+  cluster            IssueCluster?       @relation(fields: [clusterId], references: [id])
+  clusterId          String?
+  createdAt          DateTime            @default(now())
+
+  drafts Draft[]
+
+  @@index([date])
+  @@index([platform])
+}
+
+model Draft {
+  id          String      @id @default(cuid())
+  candidate   Candidate   @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  candidateId String
+  title       String
+  body        String      @db.Text
+  hashtags    String[]
+  disclaimer  String?     @db.Text
+  platform    Platform
+  status      DraftStatus @default(DRAFT)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+}
+
+model TelegramChat {
+  id        String   @id @default(cuid())
+  chatId    String   @unique
+  username  String?
+  firstName String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model RunLog {
+  id        String    @id @default(cuid())
+  jobName   String
+  status    RunStatus
+  message   String?   @db.Text
+  startedAt DateTime  @default(now())
+  endedAt   DateTime?
+
+  @@index([jobName])
+  @@index([startedAt])
+}
+
+model Setting {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     String   @db.Text
+  updatedAt DateTime @updatedAt
+}
