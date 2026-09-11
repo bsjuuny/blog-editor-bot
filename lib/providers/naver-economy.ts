@@ -41,7 +41,10 @@ async function searchNews(query: string): Promise<RawItem[]> {
       "X-Naver-Client-Secret": CLIENT_SECRET,
     },
   });
-  if (!res.ok) return [];
+  if (!res.ok) {
+    console.error(`[naver-economy] searchNews HTTP ${res.status}:`, await res.text());
+    return [];
+  }
 
   const json = await res.json() as {
     items: Array<{
@@ -101,6 +104,9 @@ export const naverEconomyProvider: Provider = {
       queries[(hour + 5) % queries.length],
     ];
     const results = await Promise.allSettled(selected.map(searchNews));
+    results.forEach((r) => {
+      if (r.status === "rejected") console.error("[naver-economy] searchNews rejected:", r.reason?.message ?? r.reason);
+    });
     return results.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
   },
 };

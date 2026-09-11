@@ -50,7 +50,8 @@ async function handleCommand(chatId: string, text: string): Promise<string> {
       const json = await res.json() as { collected?: number; skipped?: number; error?: string };
       if (json.error) return `수집 실패: ${json.error}`;
       return `✅ 수집 완료: ${json.collected}건 신규, ${json.skipped}건 스킵`;
-    } catch {
+    } catch (err) {
+      console.error("[webhook] /collect", err instanceof Error ? err.message : err);
       return "수집 요청 실패";
     }
   }
@@ -62,7 +63,8 @@ async function handleCommand(chatId: string, text: string): Promise<string> {
       const json = await res.json() as { count?: number; error?: string };
       if (json.error) return `후보 생성 실패: ${json.error}`;
       return `✅ 후보 ${json.count}개 생성 완료`;
-    } catch {
+    } catch (err) {
+      console.error("[webhook] /generate", err instanceof Error ? err.message : err);
       return "후보 생성 요청 실패";
     }
   }
@@ -117,7 +119,8 @@ async function handleCommand(chatId: string, text: string): Promise<string> {
           await sendMessage(chatId, msg);
           results.push(`✅ ${label} 전송 완료`);
         }
-      } catch {
+      } catch (err) {
+        console.error(`[webhook] /write ${label}`, err instanceof Error ? err.message : err);
         results.push(`❌ ${label}: 생성 오류`);
       }
     }
