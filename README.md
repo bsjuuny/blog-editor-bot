@@ -45,11 +45,17 @@ cp .env.example .env
 | `DATABASE_URL` | PostgreSQL 연결 문자열 | ✅ |
 | `OPENAI_API_KEY` | OpenAI API 키 | - (없으면 Mock) |
 | `TELEGRAM_BOT_TOKEN` | Telegram Bot 토큰 | - (없으면 콘솔 출력) |
-| `TELEGRAM_CHAT_ID` | 알림 받을 Chat ID | - |
+| `TELEGRAM_CHAT_ID` | 알림 받을 Chat ID (webhook은 이 chat_id에서 온 메시지만 처리) | - |
+| `TELEGRAM_WEBHOOK_SECRET` | 웹훅 인증용 시크릿. 설정 후 아래 setWebhook을 secret_token과 함께 다시 등록해야 함 | ✅ (webhook 사용 시) |
 | `NAVER_CLIENT_ID` | 네이버 검색 API ID | - |
 | `NAVER_CLIENT_SECRET` | 네이버 검색 API Secret | - |
 | `APP_BASE_URL` | 서버 외부 URL (webhook용) | - |
-| `CRON_SECRET` | Cron API 보호 토큰 | - |
+| `CRON_SECRET` | Cron·스크립트·봇 명령의 내부 호출 인증 | ✅ |
+| `TELEGRAM_LLM_COMMANDS` | `true` 일 때만 봇의 `/generate`·`/write` 가 LLM 을 호출(과금) | - (기본 꺼짐) |
+| `ADMIN_TOKEN` | 웹 화면 로그인 토큰 | ✅ |
+
+> 운영 모드(`next start`)에서는 두 값이 없으면 모든 요청이 거부됩니다. 인증 코드(`proxy.ts`, `lib/auth.ts`)가
+> 없는 옛 커밋은 실행하지 마세요.
 
 > OpenAI API 키 없이도 Mock 데이터로 전체 흐름을 테스트할 수 있습니다.
 
@@ -111,10 +117,11 @@ curl http://localhost:3000/api/today
    ```
    https://api.telegram.org/bot{TOKEN}/getUpdates
    ```
-4. `.env`에 `TELEGRAM_CHAT_ID` 설정
-5. Webhook 등록 (프로덕션 서버에서):
+4. `.env`에 `TELEGRAM_CHAT_ID`, `TELEGRAM_WEBHOOK_SECRET`(랜덤 문자열) 설정
+5. Webhook 등록 (프로덕션 서버에서) — `secret_token`을 반드시 함께 등록해야 텔레그램이
+   보내는 요청에 인증 헤더가 실린다. 빠뜨리면 웹훅이 전부 401로 거부된다:
    ```bash
-   curl "https://api.telegram.org/bot{TOKEN}/setWebhook?url={APP_BASE_URL}/api/telegram/webhook"
+   curl "https://api.telegram.org/bot{TOKEN}/setWebhook?url={APP_BASE_URL}/api/telegram/webhook&secret_token={TELEGRAM_WEBHOOK_SECRET}"
    ```
 6. 로컬 테스트 시 [ngrok](https://ngrok.com/) 사용:
    ```bash

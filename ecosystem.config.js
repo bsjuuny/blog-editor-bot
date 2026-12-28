@@ -4,7 +4,8 @@ module.exports = {
     {
       name: "blog-editor-bot",
       script: "node_modules/next/dist/bin/next",
-      args: "start",
+      // 이 PC 안에서만 접속을 받는다. 외부(터널)는 같은 PC에서 넘겨준다.
+      args: "start -H 127.0.0.1",
       cwd: "C:\\github\\blog-editor-bot",
       watch: false,
       windowsHide: true,

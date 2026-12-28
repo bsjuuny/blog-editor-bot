@@ -1,14 +1,34 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { sendMessage } from "@/lib/telegram";
-import { today } from "@/lib/utils";
+import { today, verifyTelegramWebhookSecret } from "@/lib/utils";
 
 interface TgUpdate {
+  update_id?: number;
   message?: {
     chat: { id: number; username?: string; first_name?: string };
     text?: string;
   };
 }
+
+// CRON_SECRET 이 외부 주소를 거치지 않게 내부 호출은 이 PC 로 고정한다.
+const internalBase = `http://127.0.0.1:${process.env.PORT || 3000}`;
+
+function internalHeaders(): Record<string, string> {
+  return { "Content-Type": "application/json", "x-cron-secret": process.env.CRON_SECRET ?? "" };
+}
+
+// 응답이 늦으면 텔레그램이 같은 업데이트를 다시 보낸다. 최근 것만 기억한다(재시작하면 비워진다).
+const seenUpdates = new Set<number>();
+function alreadyHandled(updateId: number | undefined): boolean {
+  if (updateId === undefined) return false;
+  if (seenUpdates.has(updateId)) return true;
+  seenUpdates.add(updateId);
+  if (seenUpdates.size > 1000) seenUpdates.delete(seenUpdates.values().next().value!);
+  return false;
+}
+
+const PAID_OFF = "AI 생성 명령은 설정으로 꺼져 있습니다(TELEGRAM_LLM_COMMANDS=true 로 켭니다. 켜면 LLM 비용이 듭니다).";
 
 async function handleCommand(chatId: string, text: string): Promise<string> {
   const trimmed = text.trim();
@@ -43,10 +63,14 @@ async function handleCommand(chatId: string, text: string): Promise<string> {
     return lines.join("\n");
   }
 
+  // LLM 을 부르는 명령은 명시적으로 켠 경우에만 실행한다.
+  if ((lower === "/generate" || lower.startsWith("/write ")) && process.env.TELEGRAM_LLM_COMMANDS !== "true") {
+    return PAID_OFF;
+  }
+
   if (lower === "/collect") {
-    const base = process.env.APP_BASE_URL ?? "http://localhost:3000";
     try {
-      const res = await fetch(`${base}/api/collect`, { method: "POST" });
+      const res = await fetch(`${internalBase}/api/collect`, { method: "POST", headers: internalHeaders() });
       const json = await res.json() as { collected?: number; skipped?: number; error?: string };
       if (json.error) return `수집 실패: ${json.error}`;
       return `✅ 수집 완료: ${json.collected}건 신규, ${json.skipped}건 스킵`;
@@ -57,9 +81,8 @@ async function handleCommand(chatId: string, text: string): Promise<string> {
   }
 
   if (lower === "/generate") {
-    const base = process.env.APP_BASE_URL ?? "http://localhost:3000";
     try {
-      const res = await fetch(`${base}/api/generate-candidates`, { method: "POST" });
+      const res = await fetch(`${internalBase}/api/generate-candidates`, { method: "POST", headers: internalHeaders() });
       const json = await res.json() as { count?: number; error?: string };
       if (json.error) return `후보 생성 실패: ${json.error}`;
       return `✅ 후보 ${json.count}개 생성 완료`;
@@ -83,11 +106,10 @@ async function handleCommand(chatId: string, text: string): Promise<string> {
         continue;
       }
 
-      const base = process.env.APP_BASE_URL ?? "http://localhost:3000";
       try {
-        const res = await fetch(`${base}/api/write-draft`, {
+        const res = await fetch(`${internalBase}/api/write-draft`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: internalHeaders(),
           body: JSON.stringify({ candidateId: candidate.id }),
         });
         const json = await res.json() as { draft?: { id: string }; error?: string };
@@ -131,12 +153,32 @@ async function handleCommand(chatId: string, text: string): Promise<string> {
 }
 
 export async function POST(req: NextRequest) {
+  // 이 URL은 공개 엔드포인트라 텔레그램의 시크릿 헤더 없이는 아무 요청도 처리하지
+  // 않는다 — 없으면 누구나 가짜 업데이트를 보내 /collect, /generate 등을 대신
+  // 실행시키거나 임의 chat_id를 봇에 등록시킬 수 있었다. setWebhook에 secret_token을
+  // 등록해야 이 헤더가 실린다(README 참고).
+  if (!(await verifyTelegramWebhookSecret(req))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
   try {
     const update = await req.json() as TgUpdate;
     const msg = update.message;
     if (!msg?.text) return NextResponse.json({ ok: true });
 
     const chatId = String(msg.chat.id);
+
+    // 봇 소유자 채팅만 처리한다 — TELEGRAM_CHAT_ID가 설정돼 있는데 다른 chat_id에서
+    // 온 메시지라면(텔레그램에 누구나 이 봇을 찾아 말을 걸 수 있으므로 실제로 벌어질 수
+    // 있다) 등록도, 명령 실행도, 응답도 하지 않고 조용히 무시한다.
+    const ownerChatId = process.env.TELEGRAM_CHAT_ID;
+    // 소유자 chat_id 가 설정되지 않았으면 누구의 명령도 받지 않는다(유료 호출 방지).
+    if (!ownerChatId || chatId !== ownerChatId) {
+      console.warn("[webhook] 미등록 chat 무시");
+      return NextResponse.json({ ok: true });
+    }
+
+    if (alreadyHandled(update.update_id)) return NextResponse.json({ ok: true });
 
     // 채팅 등록
     await prisma.telegramChat.upsert({

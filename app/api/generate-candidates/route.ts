@@ -11,7 +11,7 @@ function toRecType(v: unknown) {
 
 export async function POST(req: NextRequest) {
   const isCron = req.headers.get("x-cron-secret") || req.headers.get("authorization");
-  if (isCron && !verifyCronSecret(req)) {
+  if (isCron && !(await verifyCronSecret(req))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
