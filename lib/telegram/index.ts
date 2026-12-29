@@ -1,17 +1,33 @@
 import { splitTelegramMessage } from "../utils";
 
 const BASE = "https://api.telegram.org/bot";
+const REQUEST_TIMEOUT_MS = 15_000;
 
 function token(): string {
   return process.env.TELEGRAM_BOT_TOKEN ?? "";
 }
 
-async function apiCall(method: string, body: Record<string, unknown>): Promise<Response> {
-  return fetch(`${BASE}${token()}/${method}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
+async function apiCall(method: string, body: Record<string, unknown>): Promise<boolean> {
+  try {
+    const res = await fetch(`${BASE}${token()}/${method}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    // 응답 코드를 확인하지 않으면 잘못된 chat_id, 파싱 에러(400) 같은 실패가 조용히
+    // 사라진다 — 토큰이 포함된 URL은 로그에 남기지 않고, 메서드/상태/텔레그램이 준
+    // description만 남긴다.
+    if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      console.error(`[telegram] ${method} 실패`, { status: res.status, description: data?.description });
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error(`[telegram] ${method} 요청 오류`, err instanceof Error ? err.message : err);
+    return false;
+  }
 }
 
 export async function sendMessage(

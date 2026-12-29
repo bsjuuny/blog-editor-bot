@@ -4,10 +4,14 @@ import { sendMessage, formatCandidateMessage, formatDraftMessage } from "@/lib/t
 import { today } from "@/lib/utils";
 
 export async function POST(req: NextRequest) {
-  const body = await req.json() as { type: "candidates" | "draft"; draftId?: string; chatId?: string };
-  const { type, draftId, chatId } = body;
+  const body = await req.json() as { type: "candidates" | "draft"; draftId?: string };
+  const { type, draftId } = body;
 
-  const targetChatId = chatId ?? process.env.TELEGRAM_CHAT_ID ?? "";
+  // chat_id는 요청 바디로 받지 않고 항상 서버 설정값만 쓴다 — 예전에는 호출자가 임의
+  // chat_id를 넘길 수 있어서, 이 엔드포인트를 아는 누구든 내부 후보/초안 내용을
+  // 자기 텔레그램으로 빼갈 수 있는 오픈 릴레이였다. 어차피 실제 호출부(app/page.tsx,
+  // app/drafts/page.tsx)도 chat_id를 넘긴 적이 없어 동작에는 영향이 없다.
+  const targetChatId = process.env.TELEGRAM_CHAT_ID ?? "";
   if (!targetChatId) {
     return NextResponse.json({ error: "TELEGRAM_CHAT_ID 미설정" }, { status: 400 });
   }
